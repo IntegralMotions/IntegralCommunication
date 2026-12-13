@@ -20,13 +20,15 @@ option(INTEGRALCOMM_BUILD_TESTS "Build IntegralCommunication tests" ${INTEGRALCO
 
 include(FetchContent)
 
-FetchContent_Declare(
-    IntegralCoreUtilities
-    GIT_REPOSITORY https://github.com/IntegralMotions/IntegralCoreUtilities.git
-    GIT_TAG        v0.3.1
-    GIT_SHALLOW    TRUE
-)
-FetchContent_MakeAvailable(IntegralCoreUtilities)
+if(NOT TARGET IntegralCoreUtilities::IntegralCoreUtilities)
+    FetchContent_Declare(
+        IntegralCoreUtilities
+        GIT_REPOSITORY https://github.com/IntegralMotions/IntegralCoreUtilities.git
+        GIT_TAG        v0.3.1
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(IntegralCoreUtilities)
+endif()
 
 # Collect all source files from src/
 file(GLOB_RECURSE INTEGRALCOMM_SOURCES CONFIGURE_DEPENDS
