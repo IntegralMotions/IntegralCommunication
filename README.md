@@ -85,6 +85,14 @@ the stalled receiver. Log entries can be dropped when the logger queue is full.
 The existing write API does not report partial transport writes, so logging does
 not guarantee delivery.
 
+## Full-duplex transactions
+
+`IntegralCommunication/Transport/TransactionTransport.h` defines a separate, non-blocking interface for transports that exchange one prepared frame in each direction. It does not derive from the byte-stream `Communication` class.
+
+- Both endpoints call `trySubmitExchange({tx, rx})`. The initiator starts the transfer; the responder arms its buffers and waits for the initiator. Both transmit and receive in the same exchange. Submission returns immediately, with `Busy` if a previous exchange is still outstanding.
+- Each endpoint borrows one pair of caller-owned buffers at a time, until `pollExchangeCompletion()` returns and consumes a result. This call does not wait: `std::nullopt` means no result is ready. After `requestExchangeCancellation()`, still collect the result before reusing the buffers.
+- The completion reports the local outcome separately from how many RX bytes are available. A completed exchange can have zero usable RX bytes and does not guarantee peer delivery. Framing, CRC, timeouts, and retries belong to the consumer.
+
 ## Messages And CRC
 
 `Message` is a non-owning view over payload bytes plus a CRC field. Use `createMessage` to create a message from existing data and optionally calculate the CRC-16/CCITT-FALSE checksum.
