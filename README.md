@@ -60,6 +60,10 @@ For framed messages, wrap a `Communication` instance with one of the encoded com
 
 Both wrappers expose `writeMessage(const uint8_t* data, size_t length)` and non-blocking `readMessage(uint8_t* out, size_t maxOutLen, size_t& outLen)`.
 
+The COBS receive capacity includes the delimiter. If a frame exceeds that capacity,
+the wrapper discards bytes through its delimiter across as many polls as needed.
+Bytes after that delimiter remain available for the next poll.
+
 ### Optional diagnostics
 
 The encoded wrappers and `BufferedCommunication` can report warnings through an
@@ -80,8 +84,9 @@ the application is responsible for processing its queue and providing
 appropriate synchronization when used across threads or interrupts. Warnings
 cover transmit capacity, decode failures, receive buffers full without a frame
 end, and buffered writes that cannot accept all bytes. Normal incomplete reads
-are not logged. A full receive buffer is reported once; logging does not recover
-the stalled receiver. Log entries can be dropped when the logger queue is full.
+are not logged. An oversized COBS frame is reported once, regardless of how many
+polls it takes to discard it. The 7-bit wrapper reports a full receive buffer once,
+without recovering the stalled receiver. Log entries can be dropped when the logger queue is full.
 The existing write API does not report partial transport writes, so logging does
 not guarantee delivery.
 
@@ -91,7 +96,7 @@ not guarantee delivery.
 
 - Both endpoints call `trySubmitExchange({tx, rx})`. The initiator starts the transfer; the responder arms its buffers and waits for the initiator. Both transmit and receive in the same exchange. Submission returns immediately, with `Busy` if a previous exchange is still outstanding.
 - Each endpoint borrows one pair of caller-owned buffers at a time, until `pollExchangeCompletion()` returns and consumes a result. This call does not wait: `std::nullopt` means no result is ready. After `requestExchangeCancellation()`, still collect the result before reusing the buffers.
-- The completion reports the local outcome separately from how many RX bytes are available. A completed exchange can have zero usable RX bytes and does not guarantee peer delivery. Framing, CRC, timeouts, and retries belong to the consumer.
+- `Completed` means the entire submitted exchange was clocked. A physically short exchange, such as early SPI chip-select deassertion, reports `Failed` or `Aborted`. The separate RX byte count may be zero even after `Completed`, which does not guarantee peer delivery. Framing, CRC, timeouts, and retries belong to the consumer.
 
 ## Messages And CRC
 
