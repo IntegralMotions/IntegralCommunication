@@ -33,7 +33,7 @@ namespace IntegralMotions::Transport {
 
     /** @brief Completion for an accepted exchange. */
     struct ExchangeCompletion {
-        ExchangeCompletionStatus status;
+        ExchangeCompletionStatus status = ExchangeCompletionStatus::Failed;
 
         /** @brief Bytes available at the start of RX, at most its capacity; not a count of bytes clocked. */
         std::size_t receivedBytes = 0;
