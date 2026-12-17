@@ -19,9 +19,9 @@ class CobsEncodedCommunication {
     /**
      * @brief Creates a COBS-framed communication wrapper.
      *
-     * @param inner Communication instance used for the underlying transport.
+     * @param inner Underlying transport; must outlive the wrapper and any wrapper it is moved into.
      * @param txSize Number of bytes allocated for encoded outgoing frames.
-     * @param rxSize Number of bytes allocated for encoded incoming frames.
+     * @param rxSize Receive capacity in bytes, including the frame delimiter.
      */
     CobsEncodedCommunication(Communication& inner, size_t txSize, size_t rxSize);
     /** The non-owning logger must outlive this wrapper. */
@@ -37,14 +37,14 @@ class CobsEncodedCommunication {
     CobsEncodedCommunication& operator=(const CobsEncodedCommunication&) = delete;
 
     /**
-     * @brief Moves the owned buffers from another COBS communication wrapper.
+     * @brief Moves the buffers, receive state, and transport association from another wrapper.
      *
      * @param other Wrapper to move from.
      */
     CobsEncodedCommunication(CobsEncodedCommunication&& other) noexcept;
 
     /**
-     * @brief Moves the owned buffers from another COBS communication wrapper.
+     * @brief Replaces the buffers, receive state, and transport association with the source's.
      *
      * @param other Wrapper to move from.
      * @return Reference to this wrapper.
@@ -65,8 +65,10 @@ class CobsEncodedCommunication {
     /**
      * @brief Reads and decodes one complete COBS-framed message.
      *
-     * This function is non-blocking. It returns false when no complete frame is
-     * currently available or when the next available frame is malformed.
+     * This non-blocking function makes at most one transport read of up to rxSize bytes.
+     * It returns false for incomplete or malformed frames and while discarding an oversized
+     * frame. An oversized frame is discarded through its delimiter, keeping any later
+     * bytes for the next call. If a logger is configured, each oversized frame warns once.
      *
      * @param out Buffer that receives decoded payload bytes.
      * @param maxOutLen Capacity of out in bytes.
@@ -76,13 +78,13 @@ class CobsEncodedCommunication {
     bool readMessage(uint8_t* out, size_t maxOutLen, size_t& outLen);
 
   private:
-    Communication& _inner;
+    Communication* _inner;
 
     uint8_t* _txBuffer;
     uint8_t* _rxBuffer;
     size_t _txSize;
     size_t _rxSize;
     size_t _rxIndex;
-    bool _rxFullReported = false;
+    bool _discardingOversizedFrame = false;
     IntegralMotions::Diagnostics::Logger* _logger = nullptr;
 };

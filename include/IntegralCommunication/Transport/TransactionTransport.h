@@ -21,10 +21,13 @@ namespace IntegralMotions::Transport {
         Unavailable,
     };
 
-    /** @brief Local transfer outcome. Completed does not imply peer delivery or usable RX data. */
+    /** @brief Local physical transfer outcome, independent of peer delivery and usable RX data. */
     enum class ExchangeCompletionStatus : uint8_t {
+        /** The full submitted exchange was clocked. RX bytes may still be unavailable or unusable. */
         Completed,
+        /** The exchange was cancelled or otherwise aborted. */
         Aborted,
+        /** The transport failed to complete the exchange. */
         Failed,
     };
 
@@ -32,7 +35,7 @@ namespace IntegralMotions::Transport {
     struct ExchangeCompletion {
         ExchangeCompletionStatus status;
 
-        /** @brief Available bytes at the start of RX, at most its capacity. Zero means no usable bytes. */
+        /** @brief Bytes available at the start of RX, at most its capacity; not a count of bytes clocked. */
         std::size_t receivedBytes = 0;
     };
 
@@ -42,6 +45,8 @@ namespace IntegralMotions::Transport {
      * a result. The transport must no longer access the buffers when it publishes completion. Another
      * submission is Busy until that result is taken. Do not destroy an endpoint with an outstanding exchange.
      * Serialize calls per endpoint. Implementations synchronize internally with their interrupt or DMA handlers.
+     * A physically short exchange, including early SPI chip-select deassertion, must report Failed or Aborted,
+     * never Completed.
      * The interface does not define application framing, CRC, retries, or delivery guarantees.
      */
     class TransactionTransport {

@@ -4,7 +4,7 @@
 #include <cstring>
 
 CobsEncodedCommunication::CobsEncodedCommunication(Communication& inner, size_t txSize, size_t rxSize)
-    : _inner(inner), _txBuffer((txSize != 0U) ? new uint8_t[txSize] : nullptr),
+    : _inner(&inner), _txBuffer((txSize != 0U) ? new uint8_t[txSize] : nullptr),
       _rxBuffer((rxSize != 0U) ? new uint8_t[rxSize] : nullptr), _txSize(txSize), _rxSize(rxSize), _rxIndex(0) {}
 
 CobsEncodedCommunication::CobsEncodedCommunication(Communication& inner, size_t txSize, size_t rxSize,
@@ -20,12 +20,14 @@ CobsEncodedCommunication::~CobsEncodedCommunication() {
 
 CobsEncodedCommunication::CobsEncodedCommunication(CobsEncodedCommunication&& other) noexcept
     : _inner(other._inner), _txBuffer(other._txBuffer), _rxBuffer(other._rxBuffer), _txSize(other._txSize),
-      _rxSize(other._rxSize), _rxIndex(other._rxIndex), _rxFullReported(other._rxFullReported), _logger(other._logger) {
+      _rxSize(other._rxSize), _rxIndex(other._rxIndex), _discardingOversizedFrame(other._discardingOversizedFrame),
+      _logger(other._logger) {
     other._txBuffer = nullptr;
     other._rxBuffer = nullptr;
     other._txSize = 0;
     other._rxSize = 0;
     other._rxIndex = 0;
+    other._discardingOversizedFrame = false;
 }
 
 CobsEncodedCommunication& CobsEncodedCommunication::operator=(CobsEncodedCommunication&& other) noexcept {
@@ -33,12 +35,13 @@ CobsEncodedCommunication& CobsEncodedCommunication::operator=(CobsEncodedCommuni
         delete[] _txBuffer;
         delete[] _rxBuffer;
 
+        _inner = other._inner;
         _txBuffer = other._txBuffer;
         _rxBuffer = other._rxBuffer;
         _txSize = other._txSize;
         _rxSize = other._rxSize;
         _rxIndex = other._rxIndex;
-        _rxFullReported = other._rxFullReported;
+        _discardingOversizedFrame = other._discardingOversizedFrame;
         _logger = other._logger;
 
         other._txBuffer = nullptr;
@@ -46,6 +49,7 @@ CobsEncodedCommunication& CobsEncodedCommunication::operator=(CobsEncodedCommuni
         other._txSize = 0;
         other._rxSize = 0;
         other._rxIndex = 0;
+        other._discardingOversizedFrame = false;
     }
     return *this;
 }
@@ -76,7 +80,7 @@ bool CobsEncodedCommunication::writeMessage(const uint8_t* data, size_t length) 
     }
 
     _txBuffer[encodedLen] = IntegralMotions::Encoding::CobsEncoding::Delimiter;
-    _inner.write(_txBuffer, encodedLen + 1U);
+    _inner->write(_txBuffer, encodedLen + 1U);
     return true;
 }
 
@@ -86,48 +90,31 @@ bool CobsEncodedCommunication::readMessage(uint8_t* out, size_t maxOutLen, size_
         return false;
     }
 
-    const size_t available = _inner.available();
-    if (_rxIndex < _rxSize && available != 0U) {
-        const size_t space = _rxSize - _rxIndex;
-        const size_t toRead = std::min(available, space);
-        if (toRead == 0U) {
-            return false;
-        }
-
-        const size_t read = _inner.read(_rxBuffer + _rxIndex, toRead);
-        if (read == 0U) {
-            return false;
-        }
-
-        _rxIndex += read;
+    const size_t toRead = std::min(_inner->available(), _rxSize - _rxIndex);
+    if (toRead != 0U) {
+        _rxIndex += _inner->read(_rxBuffer + _rxIndex, toRead);
     }
 
-    if (_rxIndex == 0U) {
-        return false;
-    }
-
-    size_t frameLen = 0;
-    bool found = false;
-
-    for (size_t i = 0; i < _rxIndex; i++) {
-        if (IntegralMotions::Encoding::CobsEncoding::isDelimiter(_rxBuffer[i])) {
-            frameLen = i;
-            found = true;
-            break;
+    auto* const end = _rxBuffer + _rxIndex;
+    const auto* delimiter = std::find(_rxBuffer, end, IntegralMotions::Encoding::CobsEncoding::Delimiter);
+    if (delimiter == end) {
+        if (_rxIndex == _rxSize && !_discardingOversizedFrame) {
+            _discardingOversizedFrame = true;
+            if (_logger != nullptr) {
+                _logger->logWarning("COBS receive buffer full without frame delimiter: capacity={}", _rxSize);
+            }
         }
-    }
-
-    if (!found) {
-        if (_rxIndex == _rxSize && !_rxFullReported && _logger != nullptr) {
-            _logger->logWarning("COBS receive buffer full without frame delimiter: capacity={}", _rxSize);
-            _rxFullReported = true;
+        if (_discardingOversizedFrame) {
+            _rxIndex = 0;
         }
         return false;
     }
 
+    const auto frameLen = static_cast<size_t>(delimiter - _rxBuffer);
+    const bool discarding = _discardingOversizedFrame;
     size_t decodedLen = 0;
-    const bool decoded =
-        IntegralMotions::Encoding::CobsEncoding::decodeBuffer(_rxBuffer, frameLen, out, maxOutLen, decodedLen);
+    const bool decoded = !discarding && IntegralMotions::Encoding::CobsEncoding::decodeBuffer(_rxBuffer, frameLen, out,
+                                                                                              maxOutLen, decodedLen);
 
     const size_t consumed = frameLen + 1U;
     const size_t remaining = _rxIndex - consumed;
@@ -135,7 +122,11 @@ bool CobsEncodedCommunication::readMessage(uint8_t* out, size_t maxOutLen, size_
         std::memmove(_rxBuffer, _rxBuffer + consumed, remaining);
     }
     _rxIndex = remaining;
-    _rxFullReported = false;
+    _discardingOversizedFrame = false;
+
+    if (discarding) {
+        return false;
+    }
 
     if (!decoded) {
         if (_logger != nullptr) {

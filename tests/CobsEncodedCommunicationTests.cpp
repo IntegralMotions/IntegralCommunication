@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <utility>
 #include <vector>
 
 class CobsFakeCommunication : public Communication {
@@ -185,4 +186,70 @@ TEST(CobsEncodedCommunicationTests, ConsumesMalformedFrameAndContinuesWithNextFr
     for (size_t i = 0; i < validPayload.size(); i++) {
         EXPECT_EQ(out[i], validPayload[i]) << "byte " << i << " mismatch";
     }
+}
+
+TEST(CobsEncodedCommunicationTests, DropsOversizedFrameAcrossReadsAndKeepsFollowingFrame) {
+    CobsFakeCommunication fake;
+    CobsEncodedCommunication comm(fake, 8, 8);
+    uint8_t out[16]{};
+    size_t outLen = 0;
+
+    fake.pushIncoming({0x0C, 1, 2, 3});
+    EXPECT_FALSE(comm.readMessage(out, sizeof(out), outLen));
+    fake.pushIncoming({4, 5, 6, 7});
+    EXPECT_FALSE(comm.readMessage(out, sizeof(out), outLen));
+    fake.pushIncoming({8, 9});
+    EXPECT_FALSE(comm.readMessage(out, sizeof(out), outLen));
+
+    // The oversized tail looks like its own COBS frame. Only the frame after its delimiter is valid.
+    fake.pushIncoming({0x02, 0xAA, 0x00, 0x02, 0x55, 0x00});
+    EXPECT_FALSE(comm.readMessage(out, sizeof(out), outLen));
+    EXPECT_EQ(outLen, 0U);
+    EXPECT_EQ(fake.available(), 0U);
+
+    ASSERT_TRUE(comm.readMessage(out, sizeof(out), outLen));
+    ASSERT_EQ(outLen, 1U);
+    EXPECT_EQ(out[0], 0x55);
+}
+
+TEST(CobsEncodedCommunicationTests, AcceptsFrameThatFitsExactlyIncludingDelimiter) {
+    CobsFakeCommunication fake;
+    CobsEncodedCommunication comm(fake, 4, 4);
+    uint8_t out[2]{};
+    size_t outLen = 0;
+
+    fake.pushIncoming({0x03, 0x44, 0x55});
+    EXPECT_FALSE(comm.readMessage(out, sizeof(out), outLen));
+    fake.pushIncoming({0x00});
+
+    ASSERT_TRUE(comm.readMessage(out, sizeof(out), outLen));
+    ASSERT_EQ(outLen, 2U);
+    EXPECT_EQ(out[0], 0x44);
+    EXPECT_EQ(out[1], 0x55);
+}
+
+TEST(CobsEncodedCommunicationTests, MovesPreserveOversizedFrameDiscardAndItsTransport) {
+    CobsFakeCommunication sourceTransport;
+    CobsFakeCommunication destinationTransport;
+    CobsEncodedCommunication source(sourceTransport, 4, 4);
+    CobsEncodedCommunication destination(destinationTransport, 4, 4);
+    uint8_t out[4]{};
+    size_t outLen = 0;
+
+    sourceTransport.pushIncoming({0x05, 0x11, 0x22, 0x33});
+    EXPECT_FALSE(source.readMessage(out, sizeof(out), outLen));
+
+    CobsEncodedCommunication moved(std::move(source));
+    sourceTransport.pushIncoming({0x44});
+    EXPECT_FALSE(moved.readMessage(out, sizeof(out), outLen));
+    EXPECT_EQ(sourceTransport.available(), 0U);
+
+    destination = std::move(moved);
+    sourceTransport.pushIncoming({0x00, 0x02, 0x66, 0x00});
+    destinationTransport.pushIncoming({0x02, 0x77, 0x00});
+    EXPECT_FALSE(destination.readMessage(out, sizeof(out), outLen));
+    ASSERT_TRUE(destination.readMessage(out, sizeof(out), outLen));
+    ASSERT_EQ(outLen, 1U);
+    EXPECT_EQ(out[0], 0x66);
+    EXPECT_EQ(destinationTransport.available(), 3U);
 }

@@ -80,3 +80,21 @@ TEST(CommunicationLoggingTests, BlockedBufferedWriteWarns) {
     EXPECT_NE(logger.messages[0].find("Buffered write could not accept"), std::string::npos);
 }
 } // namespace
+
+TEST(CommunicationLoggingTests, CobsWarnsOncePerOversizedFrameAndRecovers) {
+    TestLogger logger;
+    Transport transport;
+    CobsEncodedCommunication comm(transport, 4, 4, logger);
+    uint8_t out[4]{};
+    size_t length = 0;
+
+    for (size_t frame = 0; frame < 2; ++frame) {
+        transport.incoming = {0x07, 0x11, 0x22, 0x33};
+        EXPECT_FALSE(comm.readMessage(out, sizeof(out), length));
+        EXPECT_FALSE(comm.readMessage(out, sizeof(out), length));
+        transport.incoming = {0x44, 0x55, 0x66, 0x00, 0x02, 0x77, 0x00};
+        EXPECT_FALSE(comm.readMessage(out, sizeof(out), length));
+        ASSERT_TRUE(comm.readMessage(out, sizeof(out), length));
+        EXPECT_EQ(logger.messages.size(), frame + 1U);
+    }
+}
