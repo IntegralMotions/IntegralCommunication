@@ -8,6 +8,7 @@ namespace IntegralMotions::Transport {
 
         static_assert(std::has_virtual_destructor_v<TransactionTransport>);
         static_assert(std::is_abstract_v<TransactionTransport>);
+        static_assert(ExchangeCompletion{}.status == ExchangeCompletionStatus::Failed);
 
         static_assert(requires(TransactionTransport& transport, ExchangeBuffers buffers,
                                ExchangeCompletion completion) {
