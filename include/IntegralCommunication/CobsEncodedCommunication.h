@@ -58,7 +58,8 @@ class CobsEncodedCommunication {
      *
      * @param data Payload bytes to send. May be nullptr when length is 0.
      * @param length Number of payload bytes to send.
-     * @return Whether the message fit the transmit buffer and was written.
+     * @return True only if the transport accepted the entire frame including the delimiter.
+     * A failed write may have sent a prefix; this method does not retry it.
      */
     bool writeMessage(const uint8_t* data, size_t length);
 

@@ -32,8 +32,9 @@ class Communication {
      *
      * @param data Buffer containing bytes to write.
      * @param size Number of bytes to write.
+     * @return Number of bytes accepted, which may be less than size or zero.
      */
-    virtual void write(const uint8_t* data, size_t size);
+    virtual size_t write(const uint8_t* data, size_t size);
 
     /**
      * @brief Returns the number of bytes available to read.

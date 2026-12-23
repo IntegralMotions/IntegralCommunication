@@ -13,7 +13,8 @@ BufferedCommunication::BufferedCommunication(uint8_t* buffer, size_t bufferSize,
 
 BufferedCommunication::~BufferedCommunication() = default;
 
-void BufferedCommunication::write(const uint8_t* data, size_t dataSize) {
+size_t BufferedCommunication::write(const uint8_t* data, size_t dataSize) {
+    const size_t requested = dataSize;
     while (dataSize > 0) {
         size_t space = _bufferSize - _bufferIndex;
 
@@ -25,7 +26,7 @@ void BufferedCommunication::write(const uint8_t* data, size_t dataSize) {
                 if (_logger != nullptr) {
                     _logger->logWarning("Buffered write could not accept bytes: remaining={}", dataSize);
                 }
-                return;
+                break;
             }
         }
 
@@ -35,6 +36,7 @@ void BufferedCommunication::write(const uint8_t* data, size_t dataSize) {
         data += toCopy;
         dataSize -= toCopy;
     }
+    return requested - dataSize;
 }
 
 void BufferedCommunication::flush() {

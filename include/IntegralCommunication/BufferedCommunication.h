@@ -37,8 +37,9 @@ class BufferedCommunication : public Communication {
      *
      * @param data Buffer containing bytes to write.
      * @param dataSize Number of bytes to write.
+     * @return Number of input bytes accepted, including those still buffered.
      */
-    void write(const uint8_t* data, size_t dataSize) override;
+    size_t write(const uint8_t* data, size_t dataSize) override;
 
     /**
      * @brief Writes all currently buffered bytes to the underlying transport.

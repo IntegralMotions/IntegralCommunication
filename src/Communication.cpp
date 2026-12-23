@@ -1,7 +1,7 @@
 #include "IntegralCommunication/Communication.h"
 
-void Communication::write(const uint8_t* data, size_t size) {
-    writeImpl(data, size);
+size_t Communication::write(const uint8_t* data, size_t size) {
+    return writeImpl(data, size);
 }
 
 size_t Communication::available() {
