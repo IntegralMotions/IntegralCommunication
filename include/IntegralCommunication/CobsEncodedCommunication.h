@@ -59,7 +59,10 @@ class CobsEncodedCommunication {
      * @param data Payload bytes to send. May be nullptr when length is 0.
      * @param length Number of payload bytes to send.
      * @return True only if the transport accepted the entire frame including the delimiter.
-     * A failed write may have sent a prefix; this method does not retry it.
+     * A failed write may leave an unterminated prefix in the stream. Unless the
+     * transport guarantees all-or-nothing writes, finish the outstanding frame
+     * or reset framing at both ends before sending another frame. Flushing a
+     * partial buffer alone does not restore the missing delimiter.
      */
     bool writeMessage(const uint8_t* data, size_t length);
 
