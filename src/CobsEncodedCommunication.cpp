@@ -80,8 +80,8 @@ bool CobsEncodedCommunication::writeMessage(const uint8_t* data, size_t length) 
     }
 
     _txBuffer[encodedLen] = IntegralMotions::Encoding::CobsEncoding::Delimiter;
-    _inner->write(_txBuffer, encodedLen + 1U);
-    return true;
+    const size_t frameSize = encodedLen + 1U;
+    return _inner->write(_txBuffer, frameSize) == frameSize;
 }
 
 bool CobsEncodedCommunication::readMessage(uint8_t* out, size_t maxOutLen, size_t& outLen) {

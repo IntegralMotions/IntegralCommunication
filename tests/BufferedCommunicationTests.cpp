@@ -1,4 +1,5 @@
 #include "IntegralCommunication/BufferedCommunication.h"
+#include "IntegralCommunication/CobsEncodedCommunication.h"
 #include <algorithm>
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -12,12 +13,17 @@ class TestBufferedCommunication : public BufferedCommunication {
 
     TestBufferedCommunication(uint8_t* buffer, size_t bufferSize) : BufferedCommunication(buffer, bufferSize) {}
 
+    bool blocked = false;
+
     const std::vector<uint8_t>& sink() const {
         return _sink;
     }
 
   private:
     size_t writeImpl(const uint8_t* data, size_t size) override {
+        if (blocked) {
+            return 0;
+        }
         _sink.insert(_sink.end(), data, data + size);
         return size; // simulate full write
     }
@@ -31,6 +37,27 @@ class TestBufferedCommunication : public BufferedCommunication {
 
     std::vector<uint8_t> _sink;
 };
+
+TEST(BufferedCommunicationTests, FlushingPartialCobsFrameDoesNotRestoreFrameBoundary) {
+    uint8_t buffer[3]{};
+    TestBufferedCommunication transport(buffer, sizeof(buffer));
+    CobsEncodedCommunication comm(transport, 32, 32);
+    const uint8_t payload[] = {1, 2};
+
+    transport.blocked = true;
+    ASSERT_FALSE(comm.writeMessage(payload, sizeof(payload)));
+    EXPECT_TRUE(transport.sink().empty());
+    transport.blocked = false;
+    transport.flush();
+    ASSERT_EQ(transport.sink(), (std::vector<uint8_t>{3, 1, 2}));
+
+    // Here the missing suffix is known: only the delimiter was rejected.
+    const uint8_t delimiter = 0;
+    ASSERT_EQ(transport.write(&delimiter, 1), 1U);
+    ASSERT_TRUE(comm.writeMessage(payload, sizeof(payload)));
+    transport.flush();
+    EXPECT_EQ(transport.sink(), (std::vector<uint8_t>{3, 1, 2, 0, 3, 1, 2, 0}));
+}
 
 TEST(BufferedCommunicationTests, WriteDoesNotFlushWhenNotFull) {
     uint8_t buffer[8] = {};

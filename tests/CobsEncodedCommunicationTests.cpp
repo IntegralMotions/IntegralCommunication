@@ -6,11 +6,14 @@
 #include <cstdint>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <limits>
 #include <utility>
 #include <vector>
 
 class CobsFakeCommunication : public Communication {
   public:
+    size_t writeLimit = std::numeric_limits<size_t>::max();
+
     const std::vector<uint8_t>& written() const {
         return _written;
     }
@@ -21,6 +24,7 @@ class CobsFakeCommunication : public Communication {
 
   private:
     size_t writeImpl(const uint8_t* data, size_t size) override {
+        size = std::min(size, writeLimit);
         _written.insert(_written.end(), data, data + size);
         return size;
     }
@@ -62,6 +66,28 @@ TEST(CobsEncodedCommunicationTests, WriteMessageEncodesAndForwardsDelimitedFrame
 
     ASSERT_TRUE(comm.writeMessage(payload.data(), payload.size()));
     EXPECT_EQ(fake.written(), expected);
+}
+
+TEST(CobsEncodedCommunicationTests, WriteMessageReturnsFalseWhenTransportIsBusy) {
+    CobsFakeCommunication fake;
+    fake.writeLimit = 0;
+    CobsEncodedCommunication comm(fake, 128, 128);
+    const uint8_t payload[] = {0x01, 0x02};
+
+    EXPECT_FALSE(comm.writeMessage(payload, sizeof(payload)));
+    EXPECT_TRUE(fake.written().empty());
+}
+
+TEST(CobsEncodedCommunicationTests, WriteMessageReturnsFalseWhenOnlyDelimiterIsRejected) {
+    CobsFakeCommunication fake;
+    CobsEncodedCommunication comm(fake, 128, 128);
+    const std::vector<uint8_t> payload = {0x01, 0x00, 0x02};
+    auto prefix = encodeCobsFrame(payload);
+    prefix.pop_back();
+    fake.writeLimit = prefix.size();
+
+    EXPECT_FALSE(comm.writeMessage(payload.data(), payload.size()));
+    EXPECT_EQ(fake.written(), prefix);
 }
 
 TEST(CobsEncodedCommunicationTests, WriteMessageReturnsFalseWhenTransmitBufferIsTooSmall) {

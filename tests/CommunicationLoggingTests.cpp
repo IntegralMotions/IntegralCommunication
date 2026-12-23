@@ -75,7 +75,7 @@ TEST(CommunicationLoggingTests, BlockedBufferedWriteWarns) {
     uint8_t buffer[1]{};
     BlockedTransport comm(buffer, sizeof(buffer), logger);
     const uint8_t data[] = {1, 2};
-    comm.write(data, sizeof(data));
+    EXPECT_EQ(comm.write(data, sizeof(data)), 1U);
     ASSERT_EQ(logger.messages.size(), 1u);
     EXPECT_NE(logger.messages[0].find("Buffered write could not accept"), std::string::npos);
 }
