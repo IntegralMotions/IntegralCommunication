@@ -84,6 +84,11 @@ bool CobsEncodedCommunication::writeMessage(const uint8_t* data, size_t length) 
     return _inner->write(_txBuffer, frameSize) == frameSize;
 }
 
+void CobsEncodedCommunication::resetReceive() noexcept {
+    _rxIndex = 0;
+    _discardingOversizedFrame = false;
+}
+
 bool CobsEncodedCommunication::readMessage(uint8_t* out, size_t maxOutLen, size_t& outLen) {
     outLen = 0;
     if ((_rxBuffer == nullptr) || (_rxSize == 0U)) {
