@@ -100,6 +100,44 @@ TEST(CobsEncodedCommunicationTests, WriteMessageReturnsFalseWhenTransmitBufferIs
     EXPECT_TRUE(fake.written().empty());
 }
 
+TEST(CobsEncodedCommunicationTests, ResetReceiveDiscardsBufferedFramesAndPrefixes) {
+    CobsFakeCommunication fake;
+    CobsEncodedCommunication comm(fake, 32, 32);
+    auto incoming = encodeCobsFrame({1});
+    const auto oldFrame = encodeCobsFrame({2});
+    incoming.insert(incoming.end(), oldFrame.begin(), oldFrame.end());
+    incoming.push_back(3); // Start an incomplete third frame.
+    fake.pushIncoming(incoming);
+
+    uint8_t decoded[32]{};
+    size_t length = 0;
+    ASSERT_TRUE(comm.readMessage(decoded, sizeof(decoded), length));
+    ASSERT_EQ(length, 1U);
+    EXPECT_EQ(decoded[0], 1U);
+
+    comm.resetReceive();
+    fake.pushIncoming(encodeCobsFrame({4}));
+    ASSERT_TRUE(comm.readMessage(decoded, sizeof(decoded), length));
+    ASSERT_EQ(length, 1U);
+    EXPECT_EQ(decoded[0], 4U);
+    EXPECT_FALSE(comm.readMessage(decoded, sizeof(decoded), length));
+}
+
+TEST(CobsEncodedCommunicationTests, ResetReceiveClearsOversizedFrameDiscardMode) {
+    CobsFakeCommunication fake;
+    CobsEncodedCommunication comm(fake, 32, 4);
+    fake.pushIncoming({1, 1, 1, 1});
+    uint8_t decoded[4]{};
+    size_t length = 0;
+    ASSERT_FALSE(comm.readMessage(decoded, sizeof(decoded), length));
+
+    comm.resetReceive();
+    fake.pushIncoming(encodeCobsFrame({5}));
+    ASSERT_TRUE(comm.readMessage(decoded, sizeof(decoded), length));
+    ASSERT_EQ(length, 1U);
+    EXPECT_EQ(decoded[0], 5U);
+}
+
 TEST(CobsEncodedCommunicationTests, ReadMessageReturnsFalseWhenNoData) {
     CobsFakeCommunication fake;
     CobsEncodedCommunication comm(fake, 128, 128);

@@ -81,6 +81,14 @@ class CobsEncodedCommunication {
      */
     bool readMessage(uint8_t* out, size_t maxOutLen, size_t& outLen);
 
+    /**
+     * @brief Discards buffered receive bytes and resets framing after a session ends.
+     *
+     * The caller must discard old bytes still held by the underlying transport and
+     * serialize this call with readMessage().
+     */
+    void resetReceive() noexcept;
+
   private:
     Communication* _inner;
 
